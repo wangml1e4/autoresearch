@@ -91,7 +91,10 @@ class DeepSeekClient:
             "Content-Type": "application/json",
         }
         start = time.perf_counter()
-        raw = self.transport(f"{self.base_url}/chat/completions", headers, payload, self.timeout_seconds)
+        try:
+            raw = self.transport(f"{self.base_url}/chat/completions", headers, payload, self.timeout_seconds)
+        except TimeoutError as exc:
+            raise LLMClientError(f"DeepSeek request timed out after {self.timeout_seconds:g}s") from exc
         latency_ms = (time.perf_counter() - start) * 1000.0
         try:
             content = raw["choices"][0]["message"]["content"]

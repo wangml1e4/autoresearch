@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from harness.config import ExperimentConfig
+from harness.llm_client import LLMClientError
 from harness.runner import HarnessRunner
 from harness.schemas import ExperimentSignature, Proposal
 
@@ -68,6 +69,11 @@ class FailingPatchAgent(FakeDeepSeekAgent):
 -print('prepare')
 +print('changed')
 """
+
+
+class TimeoutPatchAgent(FakeDeepSeekAgent):
+    def generate_patch(self, proposal, workspace):
+        raise LLMClientError("DeepSeek request timed out")
 
 
 class TrainerThatMustNotRun:
@@ -149,6 +155,42 @@ class RunnerDeepSeekModeTests(unittest.TestCase):
             self.assertEqual(training_events[0]["data"]["status"], "crash")
             self.assertEqual(training_events[0]["data"]["failure_reason"], "patch_failed")
             self.assertEqual((run_dir / "workspace" / "prepare.py").read_text(encoding="utf-8"), "print('prepare')\n")
+
+    def test_runner_records_patch_generation_timeout_and_skips_trainer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "autoresearch"
+            source.mkdir()
+            (source / "train.py").write_text("print('source train file')\n", encoding="utf-8")
+            config = ExperimentConfig(
+                source_autoresearch_path=source,
+                runs_dir=root / "runs",
+                methods=["baseline"],
+                seeds=[1],
+                rounds_per_episode=1,
+                dry_run=True,
+                heartbeat_period=5,
+                heartbeat_consecutive_discards=3,
+                reject_near_duplicates=True,
+                agent_mode="deepseek",
+                model="deepseek-v4-flash",
+            )
+
+            HarnessRunner(config, agent=TimeoutPatchAgent(), trainer=TrainerThatMustNotRun()).run_all()
+
+            run_dir = root / "runs" / "baseline_seed1"
+            events = [
+                json.loads(line)
+                for line in (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
+            ]
+            patch_events = [event for event in events if event["event_type"] == "patch_failed"]
+            self.assertEqual(len(patch_events), 1)
+            self.assertIn("patch generation failed", patch_events[0]["message"])
+            self.assertIn("timed out", patch_events[0]["message"])
+            training_events = [event for event in events if event["event_type"] == "training_result"]
+            self.assertEqual(training_events[0]["data"]["status"], "crash")
+            self.assertEqual(training_events[0]["data"]["failure_reason"], "patch_failed")
+            self.assertEqual((run_dir / "workspace" / "train.py").read_text(encoding="utf-8"), "print('source train file')\n")
 
 
 if __name__ == "__main__":

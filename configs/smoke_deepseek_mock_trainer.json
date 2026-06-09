@@ -9,6 +9,6 @@
   "model": "deepseek-v4-flash",
   "deepseek_base_url": "https://api.deepseek.com",
   "max_schema_retries": 2,
-  "llm_timeout_seconds": 60.0,
+  "llm_timeout_seconds": 180.0,
   "overwrite_runs": true
 }

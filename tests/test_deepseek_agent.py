@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from harness.agent_deepseek import DeepSeekAgent
-from harness.llm_client import DeepSeekClient, LLMResponse, MissingDeepSeekAPIKey
+from harness.llm_client import DeepSeekClient, LLMClientError, LLMResponse, MissingDeepSeekAPIKey
 from harness.methods import get_method
 from harness.schemas import ExperimentSignature, Proposal
 
@@ -92,6 +92,15 @@ class DeepSeekClientTests(unittest.TestCase):
         client.chat([{"role": "user", "content": "Return a patch."}], response_format=None)
 
         self.assertNotIn("response_format", captured["payload"])
+
+    def test_chat_wraps_transport_timeout(self):
+        def transport(url, headers, payload, timeout_seconds):
+            raise TimeoutError("The read operation timed out")
+
+        client = DeepSeekClient(api_key="key", transport=transport)
+
+        with self.assertRaisesRegex(LLMClientError, "timed out"):
+            client.chat([{"role": "user", "content": "Return JSON."}], response_format=None)
 
 
 class DeepSeekAgentTests(unittest.TestCase):

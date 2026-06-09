@@ -10,10 +10,11 @@ from .agent_mock import MockAgent
 from .config import ExperimentConfig
 from .dedup import DedupStore
 from .heartbeat import HeartbeatController
+from .llm_client import LLMClientError
 from .memory import MemoryStore
 from .methods import MethodConfig, iter_methods
 from .metrics import compute_run_metrics
-from .patching import apply_and_validate_patch
+from .patching import PatchResult, apply_and_validate_patch
 from .sandbox import prepare_workspace
 from .schemas import DedupVerdict, MemoryItem, RoundEvent, TrainingResult
 from .trainer_mock import MockTrainer
@@ -202,29 +203,39 @@ class HarnessRunner:
                 experiment_id = f"dry{len(results) + 1:03d}"
                 patch_generator = getattr(agent, "generate_patch", None)
                 if callable(patch_generator):
-                    patch_text = patch_generator(proposal, workspace_path)
-                    patch_metadata = dict(getattr(agent, "last_patch_metadata", {}) or {})
-                    if patch_metadata:
-                        patch_metadata["phase"] = "patch_generation"
-                        self._record_event(
-                            events,
-                            events_path,
-                            RoundEvent(
-                                event_type="llm_usage",
-                                method=method.slug,
-                                seed=seed,
-                                round_index=round_index,
-                                experiment_id=None,
-                                proposal_id=proposal.proposal_id,
-                                message="agent usage metadata",
-                                data=patch_metadata,
-                            ),
+                    patch_path = run_dir / "patches" / f"round_{round_index:03d}.diff"
+                    try:
+                        patch_text = patch_generator(proposal, workspace_path)
+                    except LLMClientError as exc:
+                        patch_result = PatchResult(
+                            event_type="patch_failed",
+                            message=f"patch generation failed: {exc}",
+                            changed_files=[],
+                            patch_path=patch_path,
                         )
-                    patch_result = apply_and_validate_patch(
-                        workspace=workspace_path,
-                        patch_text=patch_text,
-                        patch_path=run_dir / "patches" / f"round_{round_index:03d}.diff",
-                    )
+                    else:
+                        patch_metadata = dict(getattr(agent, "last_patch_metadata", {}) or {})
+                        if patch_metadata:
+                            patch_metadata["phase"] = "patch_generation"
+                            self._record_event(
+                                events,
+                                events_path,
+                                RoundEvent(
+                                    event_type="llm_usage",
+                                    method=method.slug,
+                                    seed=seed,
+                                    round_index=round_index,
+                                    experiment_id=None,
+                                    proposal_id=proposal.proposal_id,
+                                    message="agent usage metadata",
+                                    data=patch_metadata,
+                                ),
+                            )
+                        patch_result = apply_and_validate_patch(
+                            workspace=workspace_path,
+                            patch_text=patch_text,
+                            patch_path=patch_path,
+                        )
                     self._record_event(
                         events,
                         events_path,
