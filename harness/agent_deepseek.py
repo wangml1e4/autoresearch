@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+from typing import Any
+
+from .llm_client import DeepSeekClient, LLMResponse
+from .methods import MethodConfig
+from .proposal_schema import ProposalSchemaError, parse_proposal_content
+from .schemas import Proposal
+
+
+class DeepSeekAgent:
+    def __init__(self, client: DeepSeekClient, max_schema_retries: int = 2):
+        self.client = client
+        self.max_schema_retries = max_schema_retries
+        self.last_metadata: dict[str, Any] = {}
+
+    @classmethod
+    def from_config(cls, config) -> "DeepSeekAgent":
+        client = DeepSeekClient.from_env(
+            model=config.model,
+            base_url=config.deepseek_base_url,
+            timeout_seconds=config.llm_timeout_seconds,
+            input_cost_per_mtoken=config.llm_input_cost_per_mtoken,
+            output_cost_per_mtoken=config.llm_output_cost_per_mtoken,
+        )
+        return cls(client=client, max_schema_retries=config.max_schema_retries)
+
+    def propose(self, index: int, method: MethodConfig, related_memory: list[object]) -> Proposal:
+        errors: list[str] = []
+        responses: list[LLMResponse] = []
+        for attempt in range(1, self.max_schema_retries + 1):
+            messages = self._build_messages(method, related_memory, errors)
+            response = self.client.chat(messages)
+            responses.append(response)
+            try:
+                proposal = parse_proposal_content(response.content, proposal_id=f"p{index + 1:03d}")
+            except ProposalSchemaError as exc:
+                errors.append(str(exc))
+                continue
+
+            self.last_metadata = _metadata_from_responses(responses, attempt, errors)
+            return proposal
+
+        self.last_metadata = _metadata_from_responses(responses, self.max_schema_retries, errors)
+        raise ProposalSchemaError(f"DeepSeek proposal failed schema validation: {'; '.join(errors)}")
+
+    def _build_messages(
+        self,
+        method: MethodConfig,
+        related_memory: list[object],
+        prior_errors: list[str],
+    ) -> list[dict[str, str]]:
+        system = (
+            "You are an AutoResearch proposal agent. Return one strict JSON object only. "
+            "Required keys: title, rationale, signature, tags, patch_intent. "
+            "signature must include target, mechanism, operation, params."
+        )
+        user_lines = [
+            f"Method: {method.display_name}",
+            "Task: propose one next experiment for autoresearch/train.py.",
+            "Do not include markdown except a JSON object.",
+        ]
+        if related_memory:
+            user_lines.append("Related memory:")
+            for item in related_memory[:3]:
+                user_lines.append(f"- {_compact_memory(item)}")
+        if prior_errors:
+            user_lines.append("Previous schema errors:")
+            for error in prior_errors[-3:]:
+                user_lines.append(f"- {error}")
+        return [
+            {"role": "system", "content": system},
+            {"role": "user", "content": "\n".join(user_lines)},
+        ]
+
+
+def _compact_memory(item: object) -> str:
+    if isinstance(item, dict):
+        return ", ".join(f"{key}={value}" for key, value in item.items())
+    if hasattr(item, "to_dict"):
+        data = item.to_dict()
+        return f"experiment_id={data.get('experiment_id')}, decision={data.get('decision')}, tags={data.get('tags')}"
+    return str(item)
+
+
+def _metadata_from_responses(
+    responses: list[LLMResponse],
+    attempts: int,
+    schema_errors: list[str],
+) -> dict[str, Any]:
+    if not responses:
+        return {
+            "attempts": attempts,
+            "schema_errors": list(schema_errors),
+            "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+            "latency_ms": 0.0,
+            "cost_estimate_usd": 0.0,
+        }
+    prompt_tokens = sum(response.prompt_tokens for response in responses)
+    completion_tokens = sum(response.completion_tokens for response in responses)
+    total_tokens = sum(response.total_tokens for response in responses)
+    return {
+        "model": responses[-1].model,
+        "attempts": attempts,
+        "schema_errors": list(schema_errors),
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": total_tokens,
+        },
+        "latency_ms": sum(response.latency_ms for response in responses),
+        "cost_estimate_usd": sum(response.cost_estimate_usd for response in responses),
+    }

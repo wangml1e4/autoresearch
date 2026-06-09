@@ -25,6 +25,13 @@ class ExperimentConfig:
     heartbeat_consecutive_discards: int
     reject_near_duplicates: bool
     overwrite_runs: bool = False
+    agent_mode: str = "mock"
+    model: str = "deepseek-v4-flash"
+    deepseek_base_url: str = "https://api.deepseek.com"
+    max_schema_retries: int = 2
+    llm_timeout_seconds: float = 60.0
+    llm_input_cost_per_mtoken: float = 0.0
+    llm_output_cost_per_mtoken: float = 0.0
 
     @classmethod
     def load(cls, path: str | Path, base_dir: str | Path | None = None) -> "ExperimentConfig":
@@ -49,9 +56,18 @@ class ExperimentConfig:
             heartbeat_consecutive_discards=int(heartbeat.get("consecutive_discards", 3)),
             reject_near_duplicates=bool(dedup.get("reject_near_duplicates", True)),
             overwrite_runs=bool(data.get("overwrite_runs", False)),
+            agent_mode=str(data.get("agent_mode", "mock")),
+            model=str(data.get("model", "deepseek-v4-flash")),
+            deepseek_base_url=str(data.get("deepseek_base_url", "https://api.deepseek.com")),
+            max_schema_retries=int(data.get("max_schema_retries", 2)),
+            llm_timeout_seconds=float(data.get("llm_timeout_seconds", 60.0)),
+            llm_input_cost_per_mtoken=float(data.get("llm_input_cost_per_mtoken", 0.0)),
+            llm_output_cost_per_mtoken=float(data.get("llm_output_cost_per_mtoken", 0.0)),
         )
         if not config.dry_run:
             raise ValueError("Phase A runner only supports dry_run=true")
+        if config.agent_mode not in {"mock", "deepseek"}:
+            raise ValueError("agent_mode must be 'mock' or 'deepseek'")
         return config
 
     def to_dict(self) -> dict[str, Any]:
@@ -70,4 +86,11 @@ class ExperimentConfig:
                 "reject_near_duplicates": self.reject_near_duplicates,
             },
             "overwrite_runs": self.overwrite_runs,
+            "agent_mode": self.agent_mode,
+            "model": self.model,
+            "deepseek_base_url": self.deepseek_base_url,
+            "max_schema_retries": self.max_schema_retries,
+            "llm_timeout_seconds": self.llm_timeout_seconds,
+            "llm_input_cost_per_mtoken": self.llm_input_cost_per_mtoken,
+            "llm_output_cost_per_mtoken": self.llm_output_cost_per_mtoken,
         }

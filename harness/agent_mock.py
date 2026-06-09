@@ -122,19 +122,23 @@ class MockAgent:
             },
         ]
 
-    def propose(self, index: int, method: MethodConfig, related_memory: list[object]) -> Proposal:
+    def preview_signature(self, index: int) -> ExperimentSignature:
         template = deepcopy(self._templates[index % len(self._templates)])
-        rationale = template["rationale"]
-        if method.use_memory and related_memory:
-            rationale = f"{rationale} Retrieved {len(related_memory)} memory item(s)."
-
-        signature = ExperimentSignature(
+        return ExperimentSignature(
             target=template["target"],
             mechanism=template["mechanism"],
             operation=template["operation"],
             params=template["params"],
             tags=template["tags"],
         )
+
+    def propose(self, index: int, method: MethodConfig, related_memory: list[object]) -> Proposal:
+        template = deepcopy(self._templates[index % len(self._templates)])
+        rationale = template["rationale"]
+        if method.use_memory and related_memory:
+            rationale = f"{rationale} Retrieved {len(related_memory)} memory item(s)."
+
+        signature = self.preview_signature(index)
         return Proposal(
             proposal_id=f"p{index + 1:03d}",
             title=template["title"],

@@ -13,6 +13,13 @@
   ],
   "rounds_per_episode": 8,
   "dry_run": true,
+  "agent_mode": "mock",
+  "model": "deepseek-v4-flash",
+  "deepseek_base_url": "https://api.deepseek.com",
+  "max_schema_retries": 2,
+  "llm_timeout_seconds": 60.0,
+  "llm_input_cost_per_mtoken": 0.0,
+  "llm_output_cost_per_mtoken": 0.0,
   "heartbeat": {
     "period": 5,
     "consecutive_discards": 3

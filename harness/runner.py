@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from .agent_deepseek import DeepSeekAgent
 from .agent_mock import MockAgent
 from .config import ExperimentConfig
 from .dedup import DedupStore
@@ -36,8 +37,10 @@ def _write_result_row(path: Path, result: TrainingResult, description: str) -> N
 
 
 class HarnessRunner:
-    def __init__(self, config: ExperimentConfig):
+    def __init__(self, config: ExperimentConfig, agent: object | None = None, trainer: MockTrainer | None = None):
         self.config = config
+        self.agent = agent
+        self.trainer = trainer
 
     def run_all(self) -> list[dict[str, Any]]:
         all_metrics = []
@@ -82,8 +85,8 @@ class HarnessRunner:
         memories_path.write_text("", encoding="utf-8")
         heartbeat_path.write_text("" if method.use_heartbeat else "Heartbeat disabled.\n", encoding="utf-8")
 
-        agent = MockAgent()
-        trainer = MockTrainer()
+        agent = self.agent or self._build_agent()
+        trainer = self.trainer or MockTrainer()
         dedup = DedupStore(reject_near_duplicates=self.config.reject_near_duplicates)
         memory = MemoryStore(memories_path)
         heartbeat = HeartbeatController(
@@ -103,10 +106,16 @@ class HarnessRunner:
             while True:
                 attempt += 1
                 proposal_index = proposal_cursor
-                candidate = agent.propose(index=proposal_index, method=method, related_memory=[])
-                related_memory = memory.retrieve_related(candidate.signature, limit=3) if method.use_memory else []
+                preview_signature = self._preview_signature(agent, proposal_index, method)
+                if method.use_memory and preview_signature:
+                    related_memory = memory.retrieve_related(preview_signature, limit=3)
+                elif method.use_memory:
+                    related_memory = memory.latest(limit=3)
+                else:
+                    related_memory = []
                 proposal = agent.propose(index=proposal_index, method=method, related_memory=related_memory)
                 proposal_cursor += 1
+                agent_metadata = dict(getattr(agent, "last_metadata", {}) or {})
 
                 proposal_record = {
                     "method": method.slug,
@@ -115,6 +124,7 @@ class HarnessRunner:
                     "attempt": attempt,
                     "memory_context_count": len(related_memory),
                     "proposal": proposal.to_dict(),
+                    "agent_metadata": agent_metadata,
                 }
                 _append_jsonl(proposals_path, proposal_record)
                 self._record_event(
@@ -131,6 +141,21 @@ class HarnessRunner:
                         data={"attempt": attempt},
                     ),
                 )
+                if agent_metadata:
+                    self._record_event(
+                        events,
+                        events_path,
+                        RoundEvent(
+                            event_type="llm_usage",
+                            method=method.slug,
+                            seed=seed,
+                            round_index=round_index,
+                            experiment_id=None,
+                            proposal_id=proposal.proposal_id,
+                            message="agent usage metadata",
+                            data=agent_metadata,
+                        ),
+                    )
 
                 verdict = (
                     dedup.classify(proposal.signature)
@@ -268,3 +293,18 @@ class HarnessRunner:
         data = event.to_dict()
         events.append(data)
         _append_jsonl(events_path, data)
+
+    def _build_agent(self) -> object:
+        if self.config.agent_mode == "mock":
+            return MockAgent()
+        if self.config.agent_mode == "deepseek":
+            return DeepSeekAgent.from_config(self.config)
+        raise ValueError(f"unsupported agent_mode: {self.config.agent_mode}")
+
+    def _preview_signature(self, agent: object, index: int, method: MethodConfig):
+        preview = getattr(agent, "preview_signature", None)
+        if callable(preview):
+            return preview(index)
+        if isinstance(agent, MockAgent):
+            return agent.propose(index=index, method=method, related_memory=[]).signature
+        return None

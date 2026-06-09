@@ -44,6 +44,38 @@ class ConfigCliTests(unittest.TestCase):
             self.assertEqual(config.source_autoresearch_path, source.resolve())
             self.assertEqual(config.runs_dir, (root / "runs").resolve())
 
+    def test_config_loads_agent_settings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config_path = root / "dry_run.json"
+            config_path.write_text(
+                json.dumps(
+                    {
+                        "source_autoresearch_path": "autoresearch",
+                        "runs_dir": "runs",
+                        "methods": ["baseline"],
+                        "seeds": [1],
+                        "rounds_per_episode": 1,
+                        "dry_run": True,
+                        "agent_mode": "deepseek",
+                        "model": "deepseek-v4-flash",
+                        "deepseek_base_url": "https://api.deepseek.com",
+                        "max_schema_retries": 3,
+                        "llm_input_cost_per_mtoken": 0.1,
+                        "llm_output_cost_per_mtoken": 0.2,
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            config = ExperimentConfig.load(config_path)
+
+            self.assertEqual(config.agent_mode, "deepseek")
+            self.assertEqual(config.model, "deepseek-v4-flash")
+            self.assertEqual(config.max_schema_retries, 3)
+            self.assertEqual(config.llm_input_cost_per_mtoken, 0.1)
+            self.assertEqual(config.llm_output_cost_per_mtoken, 0.2)
+
     def test_cli_run_works_from_outside_repo_with_absolute_config(self):
         repo_root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as tmp:
