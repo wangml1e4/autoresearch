@@ -110,6 +110,16 @@ class MockAgent:
                 "tags": ["attention", "throughput"],
                 "diff_summary": "Use an alternate local attention simplification.",
             },
+            {
+                "title": "Tune Adam beta2",
+                "rationale": "A lower beta2 may adapt faster under the short fixed-time budget.",
+                "target": "optimizer",
+                "mechanism": "adam_beta2",
+                "operation": "tune_beta2",
+                "params": {"beta2": 0.95},
+                "tags": ["optimizer", "adamw"],
+                "diff_summary": "Set AdamW beta2 to 0.95.",
+            },
         ]
 
     def propose(self, index: int, method: MethodConfig, related_memory: list[object]) -> Proposal:

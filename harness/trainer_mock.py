@@ -77,6 +77,14 @@ def _result_rows() -> list[tuple[ExperimentSignature, float, float, int, float, 
             505.0,
             None,
         ),
+        (
+            ExperimentSignature("optimizer", "adam_beta2", "tune_beta2", {"beta2": 0.95}),
+            0.998,
+            12288.0,
+            900,
+            455.0,
+            None,
+        ),
     ]
 
 

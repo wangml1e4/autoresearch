@@ -1,0 +1,23 @@
+{
+  "source_autoresearch_path": "autoresearch",
+  "runs_dir": "runs",
+  "methods": [
+    "baseline",
+    "memory",
+    "dedup",
+    "heartbeat",
+    "full_harness"
+  ],
+  "seeds": [
+    1
+  ],
+  "rounds_per_episode": 8,
+  "dry_run": true,
+  "heartbeat": {
+    "period": 5,
+    "consecutive_discards": 3
+  },
+  "dedup": {
+    "reject_near_duplicates": true
+  }
+}

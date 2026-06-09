@@ -1,0 +1,73 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from harness.config import ExperimentConfig
+from harness.runner import HarnessRunner
+
+
+class HarnessRunnerDryRunTests(unittest.TestCase):
+    def test_runner_creates_five_method_artifacts_without_modifying_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "autoresearch"
+            source.mkdir()
+            original_train = "print('source train file')\n"
+            (source / "train.py").write_text(original_train, encoding="utf-8")
+            (source / "README.md").write_text("# fake autoresearch\n", encoding="utf-8")
+            (source / "program.md").write_text("# fake program\n", encoding="utf-8")
+
+            config = ExperimentConfig(
+                source_autoresearch_path=source,
+                runs_dir=root / "runs",
+                methods=["baseline", "memory", "dedup", "heartbeat", "full_harness"],
+                seeds=[1],
+                rounds_per_episode=8,
+                dry_run=True,
+                heartbeat_period=5,
+                heartbeat_consecutive_discards=3,
+                reject_near_duplicates=True,
+            )
+
+            run_metrics = HarnessRunner(config).run_all()
+
+            self.assertEqual(len(run_metrics), 5)
+            self.assertEqual((source / "train.py").read_text(encoding="utf-8"), original_train)
+
+            expected_files = {
+                "config.json",
+                "results.tsv",
+                "proposals.jsonl",
+                "memories.jsonl",
+                "heartbeat.md",
+                "events.jsonl",
+                "metrics.json",
+            }
+            for slug in ["baseline", "memory", "dedup", "heartbeat", "full_harness"]:
+                run_dir = root / "runs" / f"{slug}_seed1"
+                self.assertTrue(run_dir.exists(), slug)
+                self.assertTrue((run_dir / "workspace" / "train.py").exists(), slug)
+                self.assertTrue(expected_files.issubset({path.name for path in run_dir.iterdir()}), slug)
+                metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
+                self.assertEqual(metrics["method"], slug)
+                self.assertEqual(metrics["executed_count"], 8)
+                self.assertIn("duplicate_proposal_rate", metrics)
+                self.assertIn("keep_ratio", metrics)
+                self.assertIn("crash_rate", metrics)
+
+            dedup_metrics = json.loads((root / "runs" / "dedup_seed1" / "metrics.json").read_text(encoding="utf-8"))
+            full_metrics = json.loads((root / "runs" / "full_harness_seed1" / "metrics.json").read_text(encoding="utf-8"))
+            self.assertGreater(dedup_metrics["dedup_rejected_count"], 0)
+            self.assertGreater(full_metrics["dedup_rejected_count"], 0)
+
+            heartbeat_text = (root / "runs" / "heartbeat_seed1" / "heartbeat.md").read_text(encoding="utf-8")
+            self.assertIn("Current beliefs:", heartbeat_text)
+
+            baseline_results = (root / "runs" / "baseline_seed1" / "results.tsv").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(baseline_results[0], "commit\tval_bpb\tmemory_gb\tstatus\tdescription")
+            self.assertEqual(len(baseline_results), 9)
+
+
+if __name__ == "__main__":
+    unittest.main()
