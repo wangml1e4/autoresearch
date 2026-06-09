@@ -1,0 +1,2 @@
+commit	val_bpb	memory_gb	status	description
+dry001	0.999000	12.0	keep	Add weight decay to optimizer

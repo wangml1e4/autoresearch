@@ -1,0 +1,35 @@
+--- train.py
++++ train.py
+@@ -262,18 +262,23 @@
+ print(f"Gradient accumulation steps: {grad_accum_steps}")
+
+ # Cosine annealing with warm restarts (step-based)
+-def get_cosine_lr_multiplier(step, T_0=10, T_mult=2):
+-    """Return LR multiplier between 0 and 1 using cosine annealing with warm restarts."""
++def get_cosine_lr_multiplier(step, T_0=10, T_mult=2, warmup_steps=500):
++    """Return LR multiplier between 0 and 1 using linear warmup then cosine annealing with warm restarts."""
++    if step < warmup_steps:
++        return step / warmup_steps
++    step = step - warmup_steps
+     T_cur = T_0
+     while step >= T_cur:
+         step -= T_cur
+         T_cur *= T_mult
+     return 0.5 * (1 + math.cos(math.pi * step / T_cur))
+
+ def get_muon_momentum(step):
+     frac = min(step / 300, 1)
+     return (1 - frac) * 0.85 + frac * 0.95
+
+ def get_weight_decay(progress):
+     return WEIGHT_DECAY * (1 - progress)
+
+ # ---------------------------------------------------------------------------
+@@ -298,7 +303,7 @@
+     # Progress and schedules
+     progress = min(total_training_time / TIME_BUDGET, 1.0)
+-    lrm = get_cosine_lr_multiplier(step, T_0=10, T_mult=2)
++    lrm = get_cosine_lr_multiplier(step, T_0=10, T_mult=2, warmup_steps=500)
+     muon_momentum = get_muon_momentum(step)
+     muon_weight_decay = get_weight_decay(progress)
+     for group in optimizer.param_groups:

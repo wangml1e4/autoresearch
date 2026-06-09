@@ -1,0 +1,47 @@
+--- train.py
++++ train.py
+@@ -260,17 +260,18 @@
+ ADAM_BETAS = (0.8, 0.95) # Adam beta1, beta2
+ WARMUP_RATIO = 0.0      # fraction of time budget for LR warmup
+ WARMDOWN_RATIO = 0.5    # fraction of time budget for LR warmdown
++ADAM_WEIGHT_DECAY = 0.0001  # weight decay for AdamW groups
+ FINAL_LR_FRAC = 0.0     # final LR as fraction of initial
+ 
+ # Model size
+@@ -326,17 +327,18 @@
+ optimizer = model.setup_optimizer(
+     unembedding_lr=UNEMBEDDING_LR,
+     embedding_lr=EMBEDDING_LR,
+     scalar_lr=SCALAR_LR,
+     adam_betas=ADAM_BETAS,
++    adam_weight_decay=ADAM_WEIGHT_DECAY,
+     matrix_lr=MATRIX_LR,
+     weight_decay=WEIGHT_DECAY,
+ )
+ 
+@@ -228,24 +228,25 @@
+-    def setup_optimizer(self, unembedding_lr=0.004, embedding_lr=0.2, matrix_lr=0.02,
+-                        weight_decay=0.0, adam_betas=(0.8, 0.95), scalar_lr=0.5):
++    def setup_optimizer(self, unembedding_lr=0.004, embedding_lr=0.2, matrix_lr=0.02,
++                        adam_weight_decay=0.0001,
++                        weight_decay=0.0, adam_betas=(0.8, 0.95), scalar_lr=0.5):
+         model_dim = self.config.n_embd
+         matrix_params = list(self.transformer.h.parameters())
+@@ -239,11 +240,11 @@
+         # Scale LR ∝ 1/√dmodel (tuned at 768 dim)
+         dmodel_lr_scale = (model_dim / 768) ** -0.5
+         print(f"Scaling AdamW LRs by 1/sqrt({model_dim}/768) = {dmodel_lr_scale:.6f}")
+         param_groups = [
+-            dict(kind='adamw', params=lm_head_params, lr=unembedding_lr * dmodel_lr_scale, betas=adam_betas, eps=1e-10, weight_decay=0.0),
+-            dict(kind='adamw', params=embedding_params, lr=embedding_lr * dmodel_lr_scale, betas=adam_betas, eps=1e-10, weight_decay=0.0),
+-            dict(kind='adamw', params=value_embeds_params, lr=embedding_lr * dmodel_lr_scale, betas=adam_betas, eps=1e-10, weight_decay=0.0),
+-            dict(kind='adamw', params=resid_params, lr=scalar_lr * 0.01, betas=adam_betas, eps=1e-10, weight_decay=0.0),
+-            dict(kind='adamw', params=x0_params, lr=scalar_lr, betas=(0.96, 0.95), eps=1e-10, weight_decay=0.0),
++            dict(kind='adamw', params=lm_head_params, lr=unembedding_lr * dmodel_lr_scale, betas=adam_betas, eps=1e-10, weight_decay=adam_weight_decay),
++            dict(kind='adamw', params=embedding_params, lr=embedding_lr * dmodel_lr_scale, betas=adam_betas, eps=1e-10, weight_decay=adam_weight_decay),
++            dict(kind='adamw', params=value_embeds_params, lr=embedding_lr * dmodel_lr_scale, betas=adam_betas, eps=1e-10, weight_decay=adam_weight_decay),
++            dict(kind='adamw', params=resid_params, lr=scalar_lr * 0.01, betas=adam_betas, eps=1e-10, weight_decay=adam_weight_decay),
++            dict(kind='adamw', params=x0_params, lr=scalar_lr, betas=(0.96, 0.95), eps=1e-10, weight_decay=adam_weight_decay),
+         ]
+         for shape in sorted({p.shape for p in matrix_params}):
+             group_params = [p for p in matrix_params if p.shape == shape]

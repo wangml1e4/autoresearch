@@ -1,0 +1,76 @@
+--- train.py
++++ train.py
+@@ -286,14 +286,14 @@
+ 
+ # ---------------------------------------------------------------------------
+ # Replay Buffer
+ # ---------------------------------------------------------------------------
+ 
+ class ReplayBuffer:
+-    def __init__(self, capacity=100000, batch_size=64):
++    def __init__(self, capacity=10000, batch_size=32):
+         self.capacity = capacity
+         self.batch_size = batch_size
+         self.buffer = []
+         self.position = 0
+ 
+-    def push(self, state, action, reward, next_state, done):
++    def push(self, x, y):
+         if len(self.buffer) < self.capacity:
+             self.buffer.append(None)
+-        self.buffer[self.position] = (state, action, reward, next_state, done)
++        self.buffer[self.position] = (x, y)
+         self.position = (self.position + 1) % self.capacity
+ 
+     def sample(self):
+         batch = random.sample(self.buffer, self.batch_size)
+-        states, actions, rewards, next_states, dones = zip(*batch)
+-        return states, actions, rewards, next_states, dones
++        xs, ys = zip(*batch)
++        xs = torch.stack(xs)
++        ys = torch.stack(ys)
++        return xs, ys
+ 
+     def __len__(self):
+         return len(self.buffer)
+ 
+ 
+-replay_buffer = ReplayBuffer(capacity=100000, batch_size=64)
++replay_buffer = ReplayBuffer(capacity=10000, batch_size=32)
+ 
+ def build_model_config(depth):
+@@ -438,14 +438,14 @@
+         loss = loss / grad_accum_steps
+-        # Sample a batch from replay buffer and add its loss
++        # Sample a batch from replay buffer and add its loss as auxiliary objective
+         if len(replay_buffer) >= replay_buffer.batch_size:
+-            states, _, _, _, _ = replay_buffer.sample()  # ignore unused fields
+-            replay_loss = None
+-            for state, action, reward, next_state, done in zip(*replay_buffer.sample()):
+-                # Simplified: compute loss on stored (state, action) pair if available
+-                pass  # placeholder for actual replay loss
++            x_replay, y_replay = replay_buffer.sample()
++            x_replay = x_replay.to(device)
++            y_replay = y_replay.to(device)
++            with autocast_ctx:
++                replay_loss = model(x_replay, y_replay)
++            # Weight replay loss (0.1 gives a small auxiliary signal)
++            replay_loss = replay_loss * 0.1
++            loss = loss + replay_loss
+         loss.backward()
+@@ -488,11 +488,8 @@
+-    # After optimizer step, push current transitions to replay buffer
++    # After optimizer step, push current (x, y) to replay buffer
+     # Store each sequence in the batch as a separate transition
+     for i in range(x.size(0)):
+-        state = x[i]
+-        action = None  # placeholder
+-        reward = -train_loss_f  # approximate negative loss as reward
+-        next_state = None  # placeholder
+-        done = False
+-        replay_buffer.push(state, action, reward, next_state, done)
++        xi = x[i].detach().cpu()
++        yi = y[i].detach().cpu()
++        replay_buffer.push(xi, yi)
+ 
+     # Logging

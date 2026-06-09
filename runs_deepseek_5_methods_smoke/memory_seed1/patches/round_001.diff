@@ -1,0 +1,75 @@
+--- train.py
++++ train.py
+@@ -346,6 +346,33 @@
+ tokenizer = Tokenizer.from_directory()
+ vocab_size = tokenizer.get_vocab_size()
+ print(f"Vocab size: {vocab_size:,}")
++
++# ---------------------------------------------------------------------------
++# Replay Buffer
++# ---------------------------------------------------------------------------
++
++class ReplayBuffer:
++    def __init__(self, capacity=100000, batch_size=64):
++        self.capacity = capacity
++        self.batch_size = batch_size
++        self.buffer = []
++        self.position = 0
++
++    def push(self, state, action, reward, next_state, done):
++        if len(self.buffer) < self.capacity:
++            self.buffer.append(None)
++        self.buffer[self.position] = (state, action, reward, next_state, done)
++        self.position = (self.position + 1) % self.capacity
++
++    def sample(self):
++        batch = random.sample(self.buffer, self.batch_size)
++        states, actions, rewards, next_states, dones = zip(*batch)
++        return states, actions, rewards, next_states, dones
++
++    def __len__(self):
++        return len(self.buffer)
++
++replay_buffer = ReplayBuffer(capacity=100000, batch_size=64)
+ 
+ def build_model_config(depth):
+     base_dim = depth * ASPECT_RATIO
+@@ -406,6 +433,7 @@
+ t_start_training = time.time()
+ smooth_train_loss = 0
+ total_training_time = 0
++import random
+ step = 0
+ 
+ while True:
+@@ -415,6 +443,13 @@
+             loss = model(x, y)
+         train_loss = loss.detach()
+         loss = loss / grad_accum_steps
++        # Sample a batch from replay buffer and add its loss
++        if len(replay_buffer) >= replay_buffer.batch_size:
++            states, _, _, _, _ = replay_buffer.sample()  # ignore unused fields
++            replay_loss = None
++            for state, action, reward, next_state, done in zip(*replay_buffer.sample()):
++                # Simplified: compute loss on stored (state, action) pair if available
++                pass  # placeholder for actual replay loss
+         loss.backward()
+         x, y, epoch = next(train_loader)
+ 
+@@ -449,6 +484,15 @@
+     if step > 10:
+         total_training_time += dt
+ 
++    # After optimizer step, push current transitions to replay buffer
++    # Store each sequence in the batch as a separate transition
++    for i in range(x.size(0)):
++        state = x[i]
++        action = None  # placeholder
++        reward = -train_loss_f  # approximate negative loss as reward
++        next_state = None  # placeholder
++        done = False
++        replay_buffer.push(state, action, reward, next_state, done)
++
+     # Logging
+     ema_beta = 0.9
+     smooth_train_loss = ema_beta * smooth_train_loss + (1 - ema_beta) * train_loss_f

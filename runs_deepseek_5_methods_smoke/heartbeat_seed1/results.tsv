@@ -1,0 +1,3 @@
+commit	val_bpb	memory_gb	status	description
+dry001	0.999000	12.0	keep	Add heartbeat monitor to training loop
+dry002	0.999000	12.0	discard	Increase model size to 12 layers

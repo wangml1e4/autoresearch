@@ -1,0 +1,48 @@
+{
+  "experiment": {
+    "agent_mode": "deepseek",
+    "dedup": {
+      "reject_near_duplicates": true
+    },
+    "deepseek_base_url": "https://api.deepseek.com",
+    "dry_run": true,
+    "heartbeat": {
+      "consecutive_discards": 2,
+      "period": 1
+    },
+    "llm_input_cost_per_mtoken": 0.0,
+    "llm_output_cost_per_mtoken": 0.0,
+    "llm_timeout_seconds": 180.0,
+    "max_patch_retries": 1,
+    "max_schema_retries": 2,
+    "methods": [
+      "baseline",
+      "memory",
+      "dedup",
+      "heartbeat",
+      "full_harness"
+    ],
+    "model": "deepseek-v4-flash",
+    "overwrite_runs": true,
+    "rounds_per_episode": 2,
+    "runs_dir": "/Users/admin/Desktop/claude/lun-wen/runs_deepseek_5_methods_smoke",
+    "seeds": [
+      1
+    ],
+    "source_autoresearch_path": "/Users/admin/Desktop/claude/lun-wen/autoresearch",
+    "trainer_command": [
+      "uv",
+      "run",
+      "train.py"
+    ],
+    "trainer_timeout_seconds": 900.0
+  },
+  "method": {
+    "display_name": "+Dedup",
+    "slug": "dedup",
+    "use_dedup": true,
+    "use_heartbeat": false,
+    "use_memory": false
+  },
+  "seed": 1
+}

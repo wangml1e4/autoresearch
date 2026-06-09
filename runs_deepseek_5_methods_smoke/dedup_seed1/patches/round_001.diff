@@ -1,0 +1,69 @@
+--- train.py
++++ train.py
+@@ -183,9 +183,66 @@
+ model = torch.compile(model, dynamic=False)
+
+-train_loader = make_dataloader(tokenizer, DEVICE_BATCH_SIZE, MAX_SEQ_LEN, "train")
+-x, y, epoch = next(train_loader)  # prefetch first batch
++train_loader = make_dataloader(tokenizer, DEVICE_BATCH_SIZE, MAX_SEQ_LEN, "train")
++# ----- Deduplicate training data (exact match on input tokens) -----
++print("Deduplicating training data (exact match)...")
++# Collect all samples from the first epoch of the original dataloader
++dedup_data = []  # list of (x_tokens, y_tokens) as tuples
++current_epoch = None
++for x_batch, y_batch, epoch_batch in train_loader:
++    if current_epoch is None:
++        current_epoch = epoch_batch
++    elif epoch_batch != current_epoch:
++        break
++    for i in range(x_batch.shape[0]):
++        x_tokens = tuple(x_batch[i].cpu().tolist())
++        y_tokens = tuple(y_batch[i].cpu().tolist())
++        dedup_data.append((x_tokens, y_tokens))
++# Deduplicate by input tokens
++seen = set()
++unique_data = []
++for x_tokens, y_tokens in dedup_data:
++    if x_tokens not in seen:
++        seen.add(x_tokens)
++        unique_data.append((x_tokens, y_tokens))
++dup_removed = len(dedup_data) - len(unique_data)
++print(f"Removed {dup_removed} duplicates. {len(unique_data)} unique samples remaining.")
++if dup_removed > 0:
++    from torch.utils.data import Dataset, DataLoader
++    class DedupDataset(Dataset):
++        def __init__(self, data):
++            self.data = data
++        def __len__(self):
++            return len(self.data)
++        def __getitem__(self, idx):
++            x_tokens, y_tokens = self.data[idx]
++            x = torch.tensor(x_tokens, dtype=torch.long)
++            y = torch.tensor(y_tokens, dtype=torch.long)
++            return x, y
++    dedup_dataset = DedupDataset(unique_data)
++    def dedup_loader_fn():
++        epoch = 0
++        while True:
++            loader = DataLoader(
++                dedup_dataset,
++                batch_size=DEVICE_BATCH_SIZE,
++                shuffle=True,
++                drop_last=True,
++                num_workers=0,
++                pin_memory=False,
++            )
++            for x, y in loader:
++                # Move to GPU as original dataloader likely already did
++                yield x.to(device, non_blocking=True), y.to(device, non_blocking=True), epoch
++            epoch += 1
++    # Replace original dataloader with deduplicated version
++    train_loader = iter(dedup_loader_fn())
++    print("Deduplication applied. Training data loader replaced.")
++else:
++    print("No duplicates found. Using original dataloader.")
++# ----- End deduplication -----
++x, y, epoch = next(train_loader)  # prefetch first batch
+
+ print(f"Time budget: {TIME_BUDGET}s")
+ print(f"Gradient accumulation steps: {grad_accum_steps}")

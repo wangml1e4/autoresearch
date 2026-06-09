@@ -1,0 +1,9 @@
+--- train.py
++++ train.py
+@@ -276,7 +276,7 @@
+ # Model size
+-DEPTH = 8               # number of transformer layers
++DEPTH = 12               # number of transformer layers
+ DEVICE_BATCH_SIZE = 128  # per-device batch size (reduce if OOM)
+ 
+ # ---------------------------------------------------------------------------

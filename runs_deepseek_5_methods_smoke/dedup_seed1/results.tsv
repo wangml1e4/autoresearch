@@ -1,0 +1,3 @@
+commit	val_bpb	memory_gb	status	description
+dry001	0.999000	12.0	keep	Effect of Training Data Deduplication on Model Convergence and Accuracy
+dry002	0.999000	12.0	discard	Introduce Dynamic Deduplication of Training Batches to Prevent Overfitting

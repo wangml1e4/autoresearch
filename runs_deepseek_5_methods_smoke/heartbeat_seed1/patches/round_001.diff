@@ -1,0 +1,39 @@
+--- train.py
++++ train.py
+@@ -573,11 +573,12 @@ smooth_train_loss = 0
+ total_training_time = 0
+ step = 0
++heartbeat_time = time.time()
+ 
+ while True:
+     torch.cuda.synchronize()
+     t0 = time.time()
+     for micro_step in range(grad_accum_steps):
+         with autocast_ctx:
+             loss = model(x, y)
+         train_loss = loss.detach()
+         loss = loss / grad_accum_steps
+         loss.backward()
+         x, y, epoch = next(train_loader)
+ 
+     # Progress and schedules
+     progress = min(total_training_time / TIME_BUDGET, 1.0)
+@@ -634,11 +635,17 @@
+     elif (step + 1) % 5000 == 0:
+         gc.collect()
+ 
+     step += 1
+ 
++    # Heartbeat check every 100 steps
++    if step % 100 == 0:
++        now = time.time()
++        if now - heartbeat_time > 300:
++            import warnings
++            warnings.warn(f"Step {step}: heartbeat interval {now - heartbeat_time:.0f}s exceeds 300s timeout. Possible hang.")
++        heartbeat_time = now
++
+     # Time's up — but only stop after warmup steps so we don't count compilation
+     if step > 10 and total_training_time >= TIME_BUDGET:
+         break
+ 
+ print()  # newline after \r training log

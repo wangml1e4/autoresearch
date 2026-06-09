@@ -1,0 +1,3 @@
+commit	val_bpb	memory_gb	status	description
+dry001	0.999000	12.0	keep	Cosine Annealing LR with Warm Restarts
+dry002	0.999000	12.0	discard	Cosine annealing with warmup
