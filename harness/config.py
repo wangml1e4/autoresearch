@@ -24,12 +24,14 @@ class ExperimentConfig:
     heartbeat_period: int
     heartbeat_consecutive_discards: int
     reject_near_duplicates: bool
+    overwrite_runs: bool = False
 
     @classmethod
     def load(cls, path: str | Path, base_dir: str | Path | None = None) -> "ExperimentConfig":
-        config_path = Path(path)
-        root = Path(base_dir).resolve() if base_dir else Path.cwd().resolve()
-        data = json.loads(config_path.read_text(encoding="utf-8"))
+        config_path = Path(path).expanduser()
+        config_file = config_path if config_path.is_absolute() else (Path.cwd() / config_path).resolve()
+        root = Path(base_dir).resolve() if base_dir else config_file.parent
+        data = json.loads(config_file.read_text(encoding="utf-8"))
         return cls.from_dict(data, root)
 
     @classmethod
@@ -46,6 +48,7 @@ class ExperimentConfig:
             heartbeat_period=int(heartbeat.get("period", 5)),
             heartbeat_consecutive_discards=int(heartbeat.get("consecutive_discards", 3)),
             reject_near_duplicates=bool(dedup.get("reject_near_duplicates", True)),
+            overwrite_runs=bool(data.get("overwrite_runs", False)),
         )
         if not config.dry_run:
             raise ValueError("Phase A runner only supports dry_run=true")
@@ -66,4 +69,5 @@ class ExperimentConfig:
             "dedup": {
                 "reject_near_duplicates": self.reject_near_duplicates,
             },
+            "overwrite_runs": self.overwrite_runs,
         }

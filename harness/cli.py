@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from .config import ExperimentConfig
@@ -15,6 +16,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     run_parser = subparsers.add_parser("run", help="execute dry-run harness episodes")
     run_parser.add_argument("--config", required=True, help="path to dry-run config json")
+    run_parser.add_argument("--overwrite", action="store_true", help="replace existing run directories")
 
     summarize_parser = subparsers.add_parser("summarize", help="aggregate run metrics")
     summarize_parser.add_argument("--runs-dir", required=True, help="path to runs directory")
@@ -27,6 +29,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "run":
         config = ExperimentConfig.load(args.config)
+        if args.overwrite:
+            config = replace(config, overwrite_runs=True)
         metrics = HarnessRunner(config).run_all()
         print(json.dumps({"run_count": len(metrics), "runs_dir": str(config.runs_dir)}, sort_keys=True))
         return 0

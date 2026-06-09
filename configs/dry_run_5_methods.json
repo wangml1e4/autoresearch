@@ -1,6 +1,6 @@
 {
-  "source_autoresearch_path": "autoresearch",
-  "runs_dir": "runs",
+  "source_autoresearch_path": "../autoresearch",
+  "runs_dir": "../runs",
   "methods": [
     "baseline",
     "memory",
@@ -19,5 +19,6 @@
   },
   "dedup": {
     "reject_near_duplicates": true
-  }
+  },
+  "overwrite_runs": false
 }

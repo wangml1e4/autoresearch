@@ -49,6 +49,8 @@ class HarnessRunner:
     def run_episode(self, method: MethodConfig, seed: int) -> dict[str, Any]:
         run_dir = self.config.runs_dir / f"{method.slug}_seed{seed}"
         if run_dir.exists():
+            if not self.config.overwrite_runs:
+                raise FileExistsError(f"run directory already exists: {run_dir}")
             shutil.rmtree(run_dir)
         run_dir.mkdir(parents=True, exist_ok=True)
 
@@ -100,8 +102,10 @@ class HarnessRunner:
             attempt = 0
             while True:
                 attempt += 1
-                related_memory = memory.latest(limit=3) if method.use_memory else []
-                proposal = agent.propose(index=proposal_cursor, method=method, related_memory=related_memory)
+                proposal_index = proposal_cursor
+                candidate = agent.propose(index=proposal_index, method=method, related_memory=[])
+                related_memory = memory.retrieve_related(candidate.signature, limit=3) if method.use_memory else []
+                proposal = agent.propose(index=proposal_index, method=method, related_memory=related_memory)
                 proposal_cursor += 1
 
                 proposal_record = {

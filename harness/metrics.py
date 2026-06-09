@@ -1,10 +1,24 @@
 from __future__ import annotations
 
+import csv
 import json
 from pathlib import Path
 from typing import Any
 
 from .schemas import TrainingResult
+
+
+SUMMARY_FIELDS = [
+    "method",
+    "seed",
+    "executed_count",
+    "proposal_count",
+    "dedup_rejected_count",
+    "duplicate_proposal_rate",
+    "keep_ratio",
+    "crash_rate",
+    "best_val_bpb",
+]
 
 
 def compute_run_metrics(
@@ -55,4 +69,29 @@ def summarize_runs(runs_dir: str | Path) -> dict[str, Any]:
     }
     root.mkdir(parents=True, exist_ok=True)
     (root / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    _write_markdown_summary(root / "summary.md", runs)
+    _write_csv_summary(root / "summary.csv", runs)
     return summary
+
+
+def _write_markdown_summary(path: Path, runs: list[dict[str, Any]]) -> None:
+    header = "| " + " | ".join(SUMMARY_FIELDS) + " |"
+    separator = "| " + " | ".join("---" for _ in SUMMARY_FIELDS) + " |"
+    rows = [header, separator]
+    for run in runs:
+        rows.append("| " + " | ".join(_format_value(run.get(field)) for field in SUMMARY_FIELDS) + " |")
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
+def _write_csv_summary(path: Path, runs: list[dict[str, Any]]) -> None:
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=SUMMARY_FIELDS, extrasaction="ignore")
+        writer.writeheader()
+        for run in runs:
+            writer.writerow({field: run.get(field) for field in SUMMARY_FIELDS})
+
+
+def _format_value(value: Any) -> str:
+    if value is None:
+        return ""
+    return str(value)

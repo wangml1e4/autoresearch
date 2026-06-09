@@ -68,6 +68,70 @@ class HarnessRunnerDryRunTests(unittest.TestCase):
             self.assertEqual(baseline_results[0], "commit\tval_bpb\tmemory_gb\tstatus\tdescription")
             self.assertEqual(len(baseline_results), 9)
 
+            memory_proposals = [
+                json.loads(line)
+                for line in (root / "runs" / "memory_seed1" / "proposals.jsonl").read_text(encoding="utf-8").splitlines()
+            ]
+            self.assertEqual(memory_proposals[1]["proposal"]["title"], "Increase model depth")
+            self.assertEqual(memory_proposals[1]["memory_context_count"], 0)
+            self.assertGreater(memory_proposals[3]["memory_context_count"], 0)
+
+    def test_runner_refuses_to_overwrite_existing_run_by_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "autoresearch"
+            source.mkdir()
+            (source / "train.py").write_text("print('source train file')\n", encoding="utf-8")
+            run_dir = root / "runs" / "baseline_seed1"
+            run_dir.mkdir(parents=True)
+            marker = run_dir / "marker.txt"
+            marker.write_text("keep me\n", encoding="utf-8")
+
+            config = ExperimentConfig(
+                source_autoresearch_path=source,
+                runs_dir=root / "runs",
+                methods=["baseline"],
+                seeds=[1],
+                rounds_per_episode=1,
+                dry_run=True,
+                heartbeat_period=5,
+                heartbeat_consecutive_discards=3,
+                reject_near_duplicates=True,
+            )
+
+            with self.assertRaises(FileExistsError):
+                HarnessRunner(config).run_all()
+
+            self.assertEqual(marker.read_text(encoding="utf-8"), "keep me\n")
+
+    def test_runner_overwrites_existing_run_when_config_allows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "autoresearch"
+            source.mkdir()
+            (source / "train.py").write_text("print('source train file')\n", encoding="utf-8")
+            run_dir = root / "runs" / "baseline_seed1"
+            run_dir.mkdir(parents=True)
+            (run_dir / "marker.txt").write_text("replace me\n", encoding="utf-8")
+
+            config = ExperimentConfig(
+                source_autoresearch_path=source,
+                runs_dir=root / "runs",
+                methods=["baseline"],
+                seeds=[1],
+                rounds_per_episode=1,
+                dry_run=True,
+                heartbeat_period=5,
+                heartbeat_consecutive_discards=3,
+                reject_near_duplicates=True,
+                overwrite_runs=True,
+            )
+
+            HarnessRunner(config).run_all()
+
+            self.assertFalse((run_dir / "marker.txt").exists())
+            self.assertTrue((run_dir / "results.tsv").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
