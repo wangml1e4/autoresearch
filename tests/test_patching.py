@@ -30,6 +30,36 @@ class PatchingTests(unittest.TestCase):
             self.assertEqual((workspace / "train.py").read_text(encoding="utf-8"), "VALUE = 2\n")
             self.assertTrue((root / "patches" / "round_001.diff").exists())
 
+    def test_applies_llm_patch_with_incorrect_hunk_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            (workspace / "train.py").write_text(
+                "VALUE = 1\nLEARNING_RATE = 0.04\nOTHER = 2\n",
+                encoding="utf-8",
+            )
+            patch_text = """--- train.py
++++ train.py
+@@ -1,7 +1,7 @@
+ VALUE = 1
+-LEARNING_RATE = 0.04
++LEARNING_RATE = 0.0001
+ OTHER = 2
+"""
+
+            result = apply_and_validate_patch(
+                workspace=workspace,
+                patch_text=patch_text,
+                patch_path=root / "patches" / "round_001.diff",
+            )
+
+            self.assertEqual(result.event_type, "patch_applied")
+            self.assertEqual(
+                (workspace / "train.py").read_text(encoding="utf-8"),
+                "VALUE = 1\nLEARNING_RATE = 0.0001\nOTHER = 2\n",
+            )
+
     def test_rejects_forbidden_project_files(self):
         forbidden_files = ["prepare.py", "pyproject.toml", "uv.lock"]
         for filename in forbidden_files:

@@ -48,7 +48,7 @@ def apply_and_validate_patch(workspace: str | Path, patch_text: str, patch_path:
             patch_path=output_path,
         )
 
-    check = _run(["git", "apply", "--check", str(output_path)], cwd=workspace_path)
+    check = _run(["git", "apply", "--check", "--recount", str(output_path)], cwd=workspace_path)
     if check.returncode != 0:
         return PatchResult(
             event_type="patch_failed",
@@ -59,7 +59,7 @@ def apply_and_validate_patch(workspace: str | Path, patch_text: str, patch_path:
             stderr=check.stderr,
         )
 
-    apply = _run(["git", "apply", str(output_path)], cwd=workspace_path)
+    apply = _run(["git", "apply", "--recount", str(output_path)], cwd=workspace_path)
     if apply.returncode != 0:
         return PatchResult(
             event_type="patch_failed",
