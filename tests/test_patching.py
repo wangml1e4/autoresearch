@@ -110,7 +110,7 @@ class PatchingTests(unittest.TestCase):
             self.assertIn("outside workspace", result.message)
             self.assertEqual((workspace / "train.py").read_text(encoding="utf-8"), "VALUE = 1\n")
 
-    def test_reports_syntax_error_after_successful_apply(self):
+    def test_reports_syntax_error_and_restores_train_py(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             workspace = root / "workspace"
@@ -131,7 +131,7 @@ class PatchingTests(unittest.TestCase):
 
             self.assertEqual(result.event_type, "syntax_error")
             self.assertIn("py_compile", result.message)
-            self.assertEqual((workspace / "train.py").read_text(encoding="utf-8"), "def broken(:\n")
+            self.assertEqual((workspace / "train.py").read_text(encoding="utf-8"), "VALUE = 1\n")
 
 
 if __name__ == "__main__":

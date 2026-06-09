@@ -18,6 +18,7 @@ from .patching import PatchResult, apply_and_validate_patch
 from .sandbox import prepare_workspace
 from .schemas import DedupVerdict, MemoryItem, RoundEvent, TrainingResult
 from .trainer_mock import MockTrainer
+from .trainer_real import RealTrainer
 
 
 def _append_jsonl(path: Path, data: dict[str, Any]) -> None:
@@ -39,7 +40,7 @@ def _write_result_row(path: Path, result: TrainingResult, description: str) -> N
 
 
 class HarnessRunner:
-    def __init__(self, config: ExperimentConfig, agent: object | None = None, trainer: MockTrainer | None = None):
+    def __init__(self, config: ExperimentConfig, agent: object | None = None, trainer: object | None = None):
         self.config = config
         self.agent = agent
         self.trainer = trainer
@@ -88,7 +89,7 @@ class HarnessRunner:
         heartbeat_path.write_text("" if method.use_heartbeat else "Heartbeat disabled.\n", encoding="utf-8")
 
         agent = self.agent or self._build_agent()
-        trainer = self.trainer or MockTrainer()
+        trainer = self.trainer or self._build_trainer(workspace_path, run_dir)
         dedup = DedupStore(reject_near_duplicates=self.config.reject_near_duplicates)
         memory = MemoryStore(memories_path)
         heartbeat = HeartbeatController(
@@ -115,7 +116,12 @@ class HarnessRunner:
                     related_memory = memory.latest(limit=3)
                 else:
                     related_memory = []
-                proposal = agent.propose(index=proposal_index, method=method, related_memory=related_memory)
+                agent_context = list(related_memory)
+                if method.use_heartbeat:
+                    heartbeat_text = heartbeat_path.read_text(encoding="utf-8").strip()
+                    if heartbeat_text:
+                        agent_context.append({"heartbeat_summary": heartbeat_text[-2000:]})
+                proposal = agent.propose(index=proposal_index, method=method, related_memory=agent_context)
                 proposal_cursor += 1
                 agent_metadata = dict(getattr(agent, "last_metadata", {}) or {})
 
@@ -125,6 +131,7 @@ class HarnessRunner:
                     "round_index": round_index,
                     "attempt": attempt,
                     "memory_context_count": len(related_memory),
+                    "heartbeat_context_count": len(agent_context) - len(related_memory),
                     "proposal": proposal.to_dict(),
                     "agent_metadata": agent_metadata,
                 }
@@ -202,57 +209,81 @@ class HarnessRunner:
 
                 experiment_id = f"dry{len(results) + 1:03d}"
                 patch_generator = getattr(agent, "generate_patch", None)
+                record_for_dedup = True
                 if callable(patch_generator):
                     patch_path = run_dir / "patches" / f"round_{round_index:03d}.diff"
-                    try:
-                        patch_text = patch_generator(proposal, workspace_path)
-                    except LLMClientError as exc:
-                        patch_result = PatchResult(
-                            event_type="patch_failed",
-                            message=f"patch generation failed: {exc}",
-                            changed_files=[],
-                            patch_path=patch_path,
-                        )
-                    else:
-                        patch_metadata = dict(getattr(agent, "last_patch_metadata", {}) or {})
-                        if patch_metadata:
-                            patch_metadata["phase"] = "patch_generation"
-                            self._record_event(
-                                events,
-                                events_path,
-                                RoundEvent(
-                                    event_type="llm_usage",
-                                    method=method.slug,
-                                    seed=seed,
-                                    round_index=round_index,
-                                    experiment_id=None,
-                                    proposal_id=proposal.proposal_id,
-                                    message="agent usage metadata",
-                                    data=patch_metadata,
-                                ),
+                    patch_repairer = getattr(agent, "repair_patch", None)
+                    patch_text = ""
+                    patch_attempts = 0
+                    while True:
+                        patch_attempts += 1
+                        phase = "patch_generation" if patch_attempts == 1 else "patch_repair"
+                        try:
+                            if patch_attempts == 1:
+                                patch_text = patch_generator(proposal, workspace_path)
+                            else:
+                                patch_text = patch_repairer(
+                                    proposal,
+                                    workspace_path,
+                                    patch_text,
+                                    patch_result.message,
+                                )
+                        except LLMClientError as exc:
+                            patch_result = PatchResult(
+                                event_type="patch_failed",
+                                message=f"{phase.replace('_', ' ')} failed: {exc}",
+                                changed_files=[],
+                                patch_path=patch_path,
                             )
-                        patch_result = apply_and_validate_patch(
-                            workspace=workspace_path,
-                            patch_text=patch_text,
-                            patch_path=patch_path,
+                        else:
+                            patch_metadata = dict(getattr(agent, "last_patch_metadata", {}) or {})
+                            if patch_metadata:
+                                patch_metadata["phase"] = phase
+                                patch_metadata["patch_attempt"] = patch_attempts
+                                self._record_event(
+                                    events,
+                                    events_path,
+                                    RoundEvent(
+                                        event_type="llm_usage",
+                                        method=method.slug,
+                                        seed=seed,
+                                        round_index=round_index,
+                                        experiment_id=None,
+                                        proposal_id=proposal.proposal_id,
+                                        message="agent usage metadata",
+                                        data=patch_metadata,
+                                    ),
+                                )
+                            patch_result = apply_and_validate_patch(
+                                workspace=workspace_path,
+                                patch_text=patch_text,
+                                patch_path=patch_path,
+                            )
+                        patch_event_data = patch_result.to_dict()
+                        patch_event_data["patch_attempt"] = patch_attempts
+                        patch_event_data["patch_attempts"] = patch_attempts
+                        self._record_event(
+                            events,
+                            events_path,
+                            RoundEvent(
+                                event_type=patch_result.event_type,
+                                method=method.slug,
+                                seed=seed,
+                                round_index=round_index,
+                                experiment_id=experiment_id,
+                                proposal_id=proposal.proposal_id,
+                                message=patch_result.message,
+                                data=patch_event_data,
+                            ),
                         )
-                    self._record_event(
-                        events,
-                        events_path,
-                        RoundEvent(
-                            event_type=patch_result.event_type,
-                            method=method.slug,
-                            seed=seed,
-                            round_index=round_index,
-                            experiment_id=experiment_id,
-                            proposal_id=proposal.proposal_id,
-                            message=patch_result.message,
-                            data=patch_result.to_dict(),
-                        ),
-                    )
+                        if patch_result.event_type == "patch_applied":
+                            break
+                        if patch_attempts > self.config.max_patch_retries or not callable(patch_repairer):
+                            break
                     if patch_result.event_type == "patch_applied":
                         result = trainer.run(proposal, experiment_id=experiment_id, best_val_bpb=best_val_bpb)
                     else:
+                        record_for_dedup = False
                         result = TrainingResult(
                             experiment_id=experiment_id,
                             val_bpb=best_val_bpb,
@@ -264,7 +295,7 @@ class HarnessRunner:
                         )
                 else:
                     result = trainer.run(proposal, experiment_id=experiment_id, best_val_bpb=best_val_bpb)
-                if method.use_dedup:
+                if method.use_dedup and record_for_dedup:
                     dedup.record(proposal.signature)
 
                 is_new_best = result.status == "keep"
@@ -364,6 +395,16 @@ class HarnessRunner:
         if self.config.agent_mode == "deepseek":
             return DeepSeekAgent.from_config(self.config)
         raise ValueError(f"unsupported agent_mode: {self.config.agent_mode}")
+
+    def _build_trainer(self, workspace_path: Path, run_dir: Path) -> object:
+        if self.config.dry_run:
+            return MockTrainer()
+        return RealTrainer(
+            workspace=workspace_path,
+            run_dir=run_dir,
+            timeout_seconds=self.config.trainer_timeout_seconds,
+            command=self.config.trainer_command,
+        )
 
     def _preview_signature(self, agent: object, index: int, method: MethodConfig):
         preview = getattr(agent, "preview_signature", None)

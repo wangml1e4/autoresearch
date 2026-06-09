@@ -59,6 +59,9 @@ def apply_and_validate_patch(workspace: str | Path, patch_text: str, patch_path:
             stderr=check.stderr,
         )
 
+    train_path = workspace_path / "train.py"
+    original_train = train_path.read_bytes()
+
     apply = _run(["git", "apply", "--recount", str(output_path)], cwd=workspace_path)
     if apply.returncode != 0:
         return PatchResult(
@@ -72,6 +75,7 @@ def apply_and_validate_patch(workspace: str | Path, patch_text: str, patch_path:
 
     compile_result = _run([sys.executable, "-m", "py_compile", str(workspace_path / "train.py")], cwd=workspace_path)
     if compile_result.returncode != 0:
+        train_path.write_bytes(original_train)
         return PatchResult(
             event_type="syntax_error",
             message=f"py_compile failed: {_compact_output(compile_result)}",

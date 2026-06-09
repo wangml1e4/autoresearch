@@ -5,6 +5,29 @@ from pathlib import Path
 
 from harness.config import ExperimentConfig
 from harness.runner import HarnessRunner
+from harness.schemas import ExperimentSignature, Proposal
+
+
+class HeartbeatCaptureAgent:
+    def __init__(self):
+        self.contexts = []
+
+    def propose(self, index, method, related_memory):
+        self.contexts.append(list(related_memory))
+        signature = ExperimentSignature(
+            target="optimizer",
+            mechanism="heartbeat_probe",
+            operation=f"try_{index}",
+            params={"index": index},
+            tags=["heartbeat"],
+        )
+        return Proposal(
+            proposal_id=f"p{index + 1:03d}",
+            title=f"Heartbeat probe {index}",
+            rationale="Capture proposal context.",
+            signature=signature,
+            diff_summary="No patch in dry-run heartbeat context test.",
+        )
 
 
 class HarnessRunnerDryRunTests(unittest.TestCase):
@@ -131,6 +154,36 @@ class HarnessRunnerDryRunTests(unittest.TestCase):
 
             self.assertFalse((run_dir / "marker.txt").exists())
             self.assertTrue((run_dir / "results.tsv").exists())
+
+    def test_heartbeat_summary_is_injected_into_next_proposal_context(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "autoresearch"
+            source.mkdir()
+            (source / "train.py").write_text("print('source train file')\n", encoding="utf-8")
+            config = ExperimentConfig(
+                source_autoresearch_path=source,
+                runs_dir=root / "runs",
+                methods=["heartbeat"],
+                seeds=[1],
+                rounds_per_episode=2,
+                dry_run=True,
+                heartbeat_period=5,
+                heartbeat_consecutive_discards=3,
+                reject_near_duplicates=True,
+            )
+            agent = HeartbeatCaptureAgent()
+
+            HarnessRunner(config, agent=agent).run_all()
+
+            self.assertEqual(agent.contexts[0], [])
+            heartbeat_items = [
+                item
+                for item in agent.contexts[1]
+                if isinstance(item, dict) and "heartbeat_summary" in item
+            ]
+            self.assertEqual(len(heartbeat_items), 1)
+            self.assertIn("Heartbeat round 1", heartbeat_items[0]["heartbeat_summary"])
 
 
 if __name__ == "__main__":

@@ -61,6 +61,7 @@ class ConfigCliTests(unittest.TestCase):
                         "model": "deepseek-v4-flash",
                         "deepseek_base_url": "https://api.deepseek.com",
                         "max_schema_retries": 3,
+                        "max_patch_retries": 2,
                         "llm_input_cost_per_mtoken": 0.1,
                         "llm_output_cost_per_mtoken": 0.2,
                     }
@@ -73,6 +74,7 @@ class ConfigCliTests(unittest.TestCase):
             self.assertEqual(config.agent_mode, "deepseek")
             self.assertEqual(config.model, "deepseek-v4-flash")
             self.assertEqual(config.max_schema_retries, 3)
+            self.assertEqual(config.max_patch_retries, 2)
             self.assertEqual(config.llm_input_cost_per_mtoken, 0.1)
             self.assertEqual(config.llm_output_cost_per_mtoken, 0.2)
 

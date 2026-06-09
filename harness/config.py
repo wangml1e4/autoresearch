@@ -29,9 +29,12 @@ class ExperimentConfig:
     model: str = "deepseek-v4-flash"
     deepseek_base_url: str = "https://api.deepseek.com"
     max_schema_retries: int = 2
+    max_patch_retries: int = 1
     llm_timeout_seconds: float = 60.0
     llm_input_cost_per_mtoken: float = 0.0
     llm_output_cost_per_mtoken: float = 0.0
+    trainer_timeout_seconds: float = 900.0
+    trainer_command: list[str] | tuple[str, ...] = ("uv", "run", "train.py")
 
     @classmethod
     def load(cls, path: str | Path, base_dir: str | Path | None = None) -> "ExperimentConfig":
@@ -60,12 +63,13 @@ class ExperimentConfig:
             model=str(data.get("model", "deepseek-v4-flash")),
             deepseek_base_url=str(data.get("deepseek_base_url", "https://api.deepseek.com")),
             max_schema_retries=int(data.get("max_schema_retries", 2)),
+            max_patch_retries=int(data.get("max_patch_retries", 1)),
             llm_timeout_seconds=float(data.get("llm_timeout_seconds", 60.0)),
             llm_input_cost_per_mtoken=float(data.get("llm_input_cost_per_mtoken", 0.0)),
             llm_output_cost_per_mtoken=float(data.get("llm_output_cost_per_mtoken", 0.0)),
+            trainer_timeout_seconds=float(data.get("trainer_timeout_seconds", 900.0)),
+            trainer_command=tuple(data.get("trainer_command", ["uv", "run", "train.py"])),
         )
-        if not config.dry_run:
-            raise ValueError("Phase A runner only supports dry_run=true")
         if config.agent_mode not in {"mock", "deepseek"}:
             raise ValueError("agent_mode must be 'mock' or 'deepseek'")
         return config
@@ -90,7 +94,10 @@ class ExperimentConfig:
             "model": self.model,
             "deepseek_base_url": self.deepseek_base_url,
             "max_schema_retries": self.max_schema_retries,
+            "max_patch_retries": self.max_patch_retries,
             "llm_timeout_seconds": self.llm_timeout_seconds,
             "llm_input_cost_per_mtoken": self.llm_input_cost_per_mtoken,
             "llm_output_cost_per_mtoken": self.llm_output_cost_per_mtoken,
+            "trainer_timeout_seconds": self.trainer_timeout_seconds,
+            "trainer_command": list(self.trainer_command),
         }

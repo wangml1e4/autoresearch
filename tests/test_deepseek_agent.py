@@ -157,6 +157,34 @@ class DeepSeekAgentTests(unittest.TestCase):
         self.assertIn("dry001", prompt)
         self.assertIn("+Memory", prompt)
 
+    def test_agent_includes_heartbeat_context_in_prompt(self):
+        valid = json.dumps(
+            {
+                "title": "Use heartbeat context",
+                "rationale": "Use harness summary.",
+                "signature": {
+                    "target": "optimizer",
+                    "mechanism": "heartbeat_context",
+                    "operation": "avoid_rejected",
+                    "params": {"source": "heartbeat"},
+                },
+                "tags": ["heartbeat"],
+                "patch_intent": "Use the heartbeat summary to avoid rejected directions.",
+            }
+        )
+        client = FakeLLMClient([response(valid)])
+        agent = DeepSeekAgent(client=client, max_schema_retries=1)
+
+        agent.propose(
+            index=0,
+            method=get_method("heartbeat"),
+            related_memory=[{"heartbeat_summary": "Avoid signatures that crashed before training."}],
+        )
+
+        prompt = client.messages[0][1]["content"]
+        self.assertIn("Heartbeat", prompt)
+        self.assertIn("Avoid signatures that crashed before training.", prompt)
+
     def test_agent_generates_unified_diff_from_patch_intent(self):
         patch = """```diff
 --- train.py
@@ -193,6 +221,49 @@ class DeepSeekAgentTests(unittest.TestCase):
         prompt_text = client.messages[0][1]["content"]
         self.assertIn("Change VALUE from 1 to 2.", prompt_text)
         self.assertIn("Only modify train.py", prompt_text)
+
+    def test_agent_repairs_unified_diff_with_failure_feedback(self):
+        patch = """--- train.py
++++ train.py
+@@ -1 +1 @@
+-VALUE = 1
++VALUE = 2
+"""
+        client = FakeLLMClient([response(patch, prompt_tokens=30, completion_tokens=12)])
+        agent = DeepSeekAgent(client=client, max_schema_retries=1)
+        signature = ExperimentSignature(
+            target="train.py",
+            mechanism="constant_update",
+            operation="replace",
+            params={"value": 2},
+            tags=["test"],
+        )
+        proposal = Proposal(
+            proposal_id="p001",
+            title="Update value",
+            rationale="Exercise patch repair.",
+            signature=signature,
+            diff_summary="Change VALUE from 1 to 2.",
+        )
+        failed_patch = "--- prepare.py\n+++ prepare.py\n@@ -1 +1 @@\n-a\n+b\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            (workspace / "train.py").write_text("VALUE = 1\n", encoding="utf-8")
+
+            diff = agent.repair_patch(
+                proposal=proposal,
+                workspace=workspace,
+                failed_patch=failed_patch,
+                failure_message="patch may modify only train.py",
+            )
+
+        self.assertEqual(diff, patch)
+        self.assertIsNone(client.response_formats[0])
+        self.assertEqual(agent.last_patch_metadata["usage"]["total_tokens"], 42)
+        prompt_text = client.messages[0][1]["content"]
+        self.assertIn("patch may modify only train.py", prompt_text)
+        self.assertIn(failed_patch, prompt_text)
+        self.assertIn("Current train.py", prompt_text)
 
 
 if __name__ == "__main__":

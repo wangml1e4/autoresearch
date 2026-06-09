@@ -14,8 +14,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m harness.cli")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    run_parser = subparsers.add_parser("run", help="execute dry-run harness episodes")
-    run_parser.add_argument("--config", required=True, help="path to dry-run config json")
+    run_parser = subparsers.add_parser("run", help="execute harness episodes")
+    run_parser.add_argument("--config", required=True, help="path to harness config json")
     run_parser.add_argument("--overwrite", action="store_true", help="replace existing run directories")
 
     summarize_parser = subparsers.add_parser("summarize", help="aggregate run metrics")

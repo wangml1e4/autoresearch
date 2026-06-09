@@ -1,0 +1,28 @@
+{
+  "source_autoresearch_path": "../autoresearch",
+  "runs_dir": "../runs_deepseek_5_methods_smoke",
+  "methods": [
+    "baseline",
+    "memory",
+    "dedup",
+    "heartbeat",
+    "full_harness"
+  ],
+  "seeds": [1],
+  "rounds_per_episode": 2,
+  "dry_run": true,
+  "agent_mode": "deepseek",
+  "model": "deepseek-v4-flash",
+  "deepseek_base_url": "https://api.deepseek.com",
+  "max_schema_retries": 2,
+  "max_patch_retries": 1,
+  "llm_timeout_seconds": 180.0,
+  "heartbeat": {
+    "period": 1,
+    "consecutive_discards": 2
+  },
+  "dedup": {
+    "reject_near_duplicates": true
+  },
+  "overwrite_runs": true
+}

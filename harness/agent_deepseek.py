@@ -85,6 +85,25 @@ class DeepSeekAgent:
         self.last_patch_metadata = _metadata_from_responses([response], 1, [])
         return _strip_patch_fence(response.content)
 
+    def repair_patch(
+        self,
+        proposal: Proposal,
+        workspace: str | Path,
+        failed_patch: str,
+        failure_message: str,
+    ) -> str:
+        workspace_path = Path(workspace)
+        train_py = workspace_path / "train.py"
+        messages = self._build_patch_repair_messages(
+            proposal=proposal,
+            train_source=train_py.read_text(encoding="utf-8"),
+            failed_patch=failed_patch,
+            failure_message=failure_message,
+        )
+        response = self.client.chat(messages, response_format=None)
+        self.last_patch_metadata = _metadata_from_responses([response], 1, [])
+        return _strip_patch_fence(response.content)
+
     def _build_patch_messages(self, proposal: Proposal, train_source: str) -> list[dict[str, str]]:
         system = (
             "You convert AutoResearch patch_intent into a unified diff. "
@@ -103,6 +122,37 @@ class DeepSeekAgent:
                 train_source,
                 "```",
                 "Return a unified diff using train.py paths, for example --- train.py and +++ train.py.",
+            ]
+        )
+        return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+    def _build_patch_repair_messages(
+        self,
+        proposal: Proposal,
+        train_source: str,
+        failed_patch: str,
+        failure_message: str,
+    ) -> list[dict[str, str]]:
+        system = (
+            "You repair a failed unified diff for AutoResearch. "
+            "Return only a corrected unified diff, with no markdown or explanation. "
+            "Only modify train.py. Do not modify prepare.py, pyproject.toml, uv.lock, or any other file."
+        )
+        user = "\n".join(
+            [
+                f"Title: {proposal.title}",
+                f"Patch intent: {proposal.diff_summary}",
+                f"Signature: {json.dumps(proposal.signature.to_dict(), sort_keys=True)}",
+                f"Failure message: {failure_message}",
+                "Failed diff:",
+                "```diff",
+                failed_patch,
+                "```",
+                "Current train.py:",
+                "```python",
+                train_source,
+                "```",
+                "Return a corrected unified diff using train.py paths, for example --- train.py and +++ train.py.",
             ]
         )
         return [{"role": "system", "content": system}, {"role": "user", "content": user}]

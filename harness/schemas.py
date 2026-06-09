@@ -105,6 +105,7 @@ class TrainingResult:
     total_tokens_m: float
     status: str
     failure_reason: str | None = None
+    gpu_minutes: float = 0.0
 
     def memory_gb(self) -> float:
         return round(self.peak_vram_mb / 1024.0, 1)
@@ -118,6 +119,7 @@ class TrainingResult:
             "total_tokens_m": self.total_tokens_m,
             "status": self.status,
             "failure_reason": self.failure_reason,
+            "gpu_minutes": self.gpu_minutes,
         }
 
     @classmethod
@@ -130,6 +132,7 @@ class TrainingResult:
             total_tokens_m=float(data["total_tokens_m"]),
             status=str(data["status"]),
             failure_reason=data.get("failure_reason"),
+            gpu_minutes=float(data.get("gpu_minutes", 0.0)),
         )
 
 
