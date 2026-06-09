@@ -1,19 +1,24 @@
 import json
 import os
+import tempfile
 import unittest
+from pathlib import Path
 
 from harness.agent_deepseek import DeepSeekAgent
 from harness.llm_client import DeepSeekClient, LLMResponse, MissingDeepSeekAPIKey
 from harness.methods import get_method
+from harness.schemas import ExperimentSignature, Proposal
 
 
 class FakeLLMClient:
     def __init__(self, responses):
         self.responses = list(responses)
         self.messages = []
+        self.response_formats = []
 
-    def chat(self, messages):
+    def chat(self, messages, response_format={"type": "json_object"}):
         self.messages.append(messages)
+        self.response_formats.append(response_format)
         return self.responses.pop(0)
 
 
@@ -71,6 +76,23 @@ class DeepSeekClientTests(unittest.TestCase):
         self.assertEqual(result.completion_tokens, 3)
         self.assertAlmostEqual(result.cost_estimate_usd, 0.0000013)
 
+    def test_chat_can_omit_json_response_format_for_patch_generation(self):
+        captured = {}
+
+        def transport(url, headers, payload, timeout_seconds):
+            captured["payload"] = payload
+            return {
+                "model": "deepseek-v4-flash",
+                "choices": [{"message": {"content": "--- train.py\n+++ train.py\n"}}],
+                "usage": {"prompt_tokens": 2, "completion_tokens": 3, "total_tokens": 5},
+            }
+
+        client = DeepSeekClient(api_key="key", transport=transport)
+
+        client.chat([{"role": "user", "content": "Return a patch."}], response_format=None)
+
+        self.assertNotIn("response_format", captured["payload"])
+
 
 class DeepSeekAgentTests(unittest.TestCase):
     def test_agent_retries_until_proposal_json_is_valid(self):
@@ -125,6 +147,43 @@ class DeepSeekAgentTests(unittest.TestCase):
         prompt = client.messages[0][1]["content"]
         self.assertIn("dry001", prompt)
         self.assertIn("+Memory", prompt)
+
+    def test_agent_generates_unified_diff_from_patch_intent(self):
+        patch = """```diff
+--- train.py
++++ train.py
+@@ -1 +1 @@
+-VALUE = 1
++VALUE = 2
+```"""
+        client = FakeLLMClient([response(patch, prompt_tokens=20, completion_tokens=12)])
+        agent = DeepSeekAgent(client=client, max_schema_retries=1)
+        signature = ExperimentSignature(
+            target="train.py",
+            mechanism="constant_update",
+            operation="replace",
+            params={"value": 2},
+            tags=["test"],
+        )
+        proposal = Proposal(
+            proposal_id="p001",
+            title="Update value",
+            rationale="Exercise patch generation.",
+            signature=signature,
+            diff_summary="Change VALUE from 1 to 2.",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            (workspace / "train.py").write_text("VALUE = 1\n", encoding="utf-8")
+
+            diff = agent.generate_patch(proposal, workspace)
+
+        self.assertEqual(diff, "--- train.py\n+++ train.py\n@@ -1 +1 @@\n-VALUE = 1\n+VALUE = 2\n")
+        self.assertIsNone(client.response_formats[0])
+        self.assertEqual(agent.last_patch_metadata["usage"]["total_tokens"], 32)
+        prompt_text = client.messages[0][1]["content"]
+        self.assertIn("Change VALUE from 1 to 2.", prompt_text)
+        self.assertIn("Only modify train.py", prompt_text)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+import re
+from pathlib import Path
 from typing import Any
 
 from .llm_client import DeepSeekClient, LLMResponse
@@ -13,6 +16,7 @@ class DeepSeekAgent:
         self.client = client
         self.max_schema_retries = max_schema_retries
         self.last_metadata: dict[str, Any] = {}
+        self.last_patch_metadata: dict[str, Any] = {}
 
     @classmethod
     def from_config(cls, config) -> "DeepSeekAgent":
@@ -73,6 +77,36 @@ class DeepSeekAgent:
             {"role": "user", "content": "\n".join(user_lines)},
         ]
 
+    def generate_patch(self, proposal: Proposal, workspace: str | Path) -> str:
+        workspace_path = Path(workspace)
+        train_py = workspace_path / "train.py"
+        messages = self._build_patch_messages(proposal, train_py.read_text(encoding="utf-8"))
+        response = self.client.chat(messages, response_format=None)
+        self.last_patch_metadata = _metadata_from_responses([response], 1, [])
+        return _strip_patch_fence(response.content)
+
+    def _build_patch_messages(self, proposal: Proposal, train_source: str) -> list[dict[str, str]]:
+        system = (
+            "You convert AutoResearch patch_intent into a unified diff. "
+            "Return only a unified diff, with no markdown or explanation. "
+            "Only modify train.py. Do not modify prepare.py, pyproject.toml, uv.lock, or any other file."
+        )
+        user = "\n".join(
+            [
+                f"Title: {proposal.title}",
+                f"Rationale: {proposal.rationale}",
+                f"Patch intent: {proposal.diff_summary}",
+                f"Signature: {json.dumps(proposal.signature.to_dict(), sort_keys=True)}",
+                "Only modify train.py.",
+                "Current train.py:",
+                "```python",
+                train_source,
+                "```",
+                "Return a unified diff using train.py paths, for example --- train.py and +++ train.py.",
+            ]
+        )
+        return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
 
 def _compact_memory(item: object) -> str:
     if isinstance(item, dict):
@@ -81,6 +115,14 @@ def _compact_memory(item: object) -> str:
         data = item.to_dict()
         return f"experiment_id={data.get('experiment_id')}, decision={data.get('decision')}, tags={data.get('tags')}"
     return str(item)
+
+
+def _strip_patch_fence(content: str) -> str:
+    cleaned = content.strip()
+    match = re.fullmatch(r"```(?:diff|patch)?\s*(.*?)\s*```", cleaned, flags=re.DOTALL)
+    if match:
+        cleaned = match.group(1).strip()
+    return cleaned + "\n"
 
 
 def _metadata_from_responses(

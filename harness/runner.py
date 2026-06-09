@@ -13,6 +13,7 @@ from .heartbeat import HeartbeatController
 from .memory import MemoryStore
 from .methods import MethodConfig, iter_methods
 from .metrics import compute_run_metrics
+from .patching import apply_and_validate_patch
 from .sandbox import prepare_workspace
 from .schemas import DedupVerdict, MemoryItem, RoundEvent, TrainingResult
 from .trainer_mock import MockTrainer
@@ -57,7 +58,7 @@ class HarnessRunner:
             shutil.rmtree(run_dir)
         run_dir.mkdir(parents=True, exist_ok=True)
 
-        prepare_workspace(self.config.source_autoresearch_path, run_dir)
+        workspace_path = prepare_workspace(self.config.source_autoresearch_path, run_dir)
         (run_dir / "config.json").write_text(
             json.dumps(
                 {
@@ -199,7 +200,59 @@ class HarnessRunner:
                     continue
 
                 experiment_id = f"dry{len(results) + 1:03d}"
-                result = trainer.run(proposal, experiment_id=experiment_id, best_val_bpb=best_val_bpb)
+                patch_generator = getattr(agent, "generate_patch", None)
+                if callable(patch_generator):
+                    patch_text = patch_generator(proposal, workspace_path)
+                    patch_metadata = dict(getattr(agent, "last_patch_metadata", {}) or {})
+                    if patch_metadata:
+                        patch_metadata["phase"] = "patch_generation"
+                        self._record_event(
+                            events,
+                            events_path,
+                            RoundEvent(
+                                event_type="llm_usage",
+                                method=method.slug,
+                                seed=seed,
+                                round_index=round_index,
+                                experiment_id=None,
+                                proposal_id=proposal.proposal_id,
+                                message="agent usage metadata",
+                                data=patch_metadata,
+                            ),
+                        )
+                    patch_result = apply_and_validate_patch(
+                        workspace=workspace_path,
+                        patch_text=patch_text,
+                        patch_path=run_dir / "patches" / f"round_{round_index:03d}.diff",
+                    )
+                    self._record_event(
+                        events,
+                        events_path,
+                        RoundEvent(
+                            event_type=patch_result.event_type,
+                            method=method.slug,
+                            seed=seed,
+                            round_index=round_index,
+                            experiment_id=experiment_id,
+                            proposal_id=proposal.proposal_id,
+                            message=patch_result.message,
+                            data=patch_result.to_dict(),
+                        ),
+                    )
+                    if patch_result.event_type == "patch_applied":
+                        result = trainer.run(proposal, experiment_id=experiment_id, best_val_bpb=best_val_bpb)
+                    else:
+                        result = TrainingResult(
+                            experiment_id=experiment_id,
+                            val_bpb=best_val_bpb,
+                            peak_vram_mb=0.0,
+                            num_steps=0,
+                            total_tokens_m=0.0,
+                            status="crash",
+                            failure_reason=patch_result.event_type,
+                        )
+                else:
+                    result = trainer.run(proposal, experiment_id=experiment_id, best_val_bpb=best_val_bpb)
                 if method.use_dedup:
                     dedup.record(proposal.signature)
 

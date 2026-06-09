@@ -74,13 +74,18 @@ class DeepSeekClient:
             output_cost_per_mtoken=output_cost_per_mtoken,
         )
 
-    def chat(self, messages: list[dict[str, str]]) -> LLMResponse:
+    def chat(
+        self,
+        messages: list[dict[str, str]],
+        response_format: dict[str, str] | None = {"type": "json_object"},
+    ) -> LLMResponse:
         payload = {
             "model": self.model,
             "messages": messages,
             "temperature": 0.2,
-            "response_format": {"type": "json_object"},
         }
+        if response_format is not None:
+            payload["response_format"] = response_format
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",

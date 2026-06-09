@@ -1,0 +1,14 @@
+{
+  "source_autoresearch_path": "../autoresearch",
+  "runs_dir": "../runs_deepseek_smoke",
+  "methods": ["baseline"],
+  "seeds": [1],
+  "rounds_per_episode": 1,
+  "dry_run": true,
+  "agent_mode": "deepseek",
+  "model": "deepseek-v4-flash",
+  "deepseek_base_url": "https://api.deepseek.com",
+  "max_schema_retries": 2,
+  "llm_timeout_seconds": 60.0,
+  "overwrite_runs": true
+}
